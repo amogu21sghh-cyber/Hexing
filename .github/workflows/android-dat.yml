@@ -6,6 +6,7 @@ on:
     paths:
       - 'hexstrat-*.zip'
       - 'hexstrat-*.dat'
+      - 'hexarchy-*.zip'
       - '.github/workflows/**'
 
 jobs:
@@ -23,18 +24,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unpack archive
+      - name: Unpack archives
         working-directory: .
         run: |
-          DAT=$(ls hexstrat-*.dat hexstrat-*.zip 2>/dev/null | sort -V | tail -1 || true)
-          if [ -z "$DAT" ]; then echo "::error::No hexstrat-*.dat or hexstrat-*.zip in repo root"; exit 1; fi
-          echo "Using archive: $DAT"
+          BASE=$(ls hexstrat-*.dat hexstrat-*.zip 2>/dev/null | sort -V | tail -1 || true)
+          GAME=$(ls hexarchy-*.zip 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$BASE" ]; then echo "::error::No hexstrat-*.zip (with app/) in repo root"; exit 1; fi
+          if [ -z "$GAME" ]; then echo "::error::No hexarchy-*.zip (with www/) in repo root"; exit 1; fi
+          echo "Base (app/): $BASE"; echo "Game (www/): $GAME"
           mkdir src
-          unzip -q "$DAT" -d src || { echo "::error::Cannot unzip $DAT"; exit 1; }
-          test -f src/www/index.html  || { echo "::error::No www/index.html in archive"; ls src; exit 1; }
-          test -f src/app/package.json || { echo "::error::No app/package.json in archive"; ls src; exit 1; }
-          ls src
-          ls src/www
+          unzip -q "$BASE" -d src || { echo "::error::Cannot unzip $BASE"; exit 1; }
+          rm -rf src/www
+          unzip -q "$GAME" 'www/*' -d src || { echo "::error::Cannot unzip $GAME"; exit 1; }
+          test -f src/www/index.html  || { echo "::error::No www/index.html in $GAME"; exit 1; }
+          test -f src/app/package.json || { echo "::error::No app/package.json in $BASE"; ls src; exit 1; }
+          ls src; ls src/www
 
       - uses: actions/setup-node@v4
         with:
@@ -47,7 +51,7 @@ jobs:
 
       - name: Game version
         id: ver
-        run: echo "v=$(node -p "require('./app/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: echo "v=$(grep -o "const VERSION = '[0-9.]*'" www/index.html | grep -o "[0-9][0-9.]*" | head -1)" >> "$GITHUB_OUTPUT"
 
       - name: Android project (Capacitor)
         working-directory: src/app
