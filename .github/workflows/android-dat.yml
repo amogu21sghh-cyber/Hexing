@@ -1,8 +1,12 @@
 name: Android APK
 
 on:
-  push:
   workflow_dispatch:
+  push:
+    paths:
+      - 'hexstrat-*.zip'
+      - 'hexstrat-*.dat'
+      - '.github/workflows/**'
 
 jobs:
   apk:
@@ -22,17 +26,15 @@ jobs:
       - name: Unpack archive
         working-directory: .
         run: |
-          echo "Files in repo root:"; ls -la
           DAT=$(ls hexstrat-*.dat hexstrat-*.zip 2>/dev/null | sort -V | tail -1 || true)
           if [ -z "$DAT" ]; then echo "::error::No hexstrat-*.dat or hexstrat-*.zip in repo root"; exit 1; fi
-          echo "Using archive: $DAT"; file "$DAT"; ls -la "$DAT"
+          echo "Using archive: $DAT"
           mkdir src
-          if ! unzip -q "$DAT" -d src; then
-            echo "::error::Cannot unzip $DAT"
-            exit 1
-          fi
-          test -f src/package.json || { echo "::error::No package.json at archive root"; ls src | head; exit 1; }
-          ls src | head -30
+          unzip -q "$DAT" -d src || { echo "::error::Cannot unzip $DAT"; exit 1; }
+          test -f src/www/index.html  || { echo "::error::No www/index.html in archive"; ls src; exit 1; }
+          test -f src/app/package.json || { echo "::error::No app/package.json in archive"; ls src; exit 1; }
+          ls src
+          ls src/www
 
       - uses: actions/setup-node@v4
         with:
@@ -45,22 +47,13 @@ jobs:
 
       - name: Game version
         id: ver
-        run: echo "v=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Fonts
-        run: npm install --no-save @fontsource/fira-sans @fontsource/forum
-
-      - name: Build game
-        run: node build.mjs
-
-      - name: Tests
-        run: node test/starts.mjs && node test/mods.mjs
+        run: echo "v=$(node -p "require('./app/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Android project (Capacitor)
         working-directory: src/app
         run: |
-          mkdir -p www
-          cp ../dist/index.html www/index.html
+          rm -rf www && mkdir -p www
+          cp -r ../www/. www/
           npm install
           npx cap add android
           cp -r android-res/. android/app/src/main/res/
@@ -68,6 +61,7 @@ jobs:
           npx cap sync android
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"${{ steps.ver.outputs.v }}\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
+          echo "Files in APK assets:"; find android/app/src/main/assets/public -maxdepth 2 | head -40
 
       - name: Debug key
         run: |
